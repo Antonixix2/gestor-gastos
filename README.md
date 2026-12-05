@@ -2,7 +2,7 @@
 
 App web para llevar las cuentas personales: apuntas ingresos y gastos, y ves de un vistazo en qué se va el dinero y cuánto te queda a fin de mes.
 
-**👉 Pruébala aquí: [antonixix2.github.io/gestor-gastos](https://antonixix2.github.io/gestor-gastos/)**
+**Pruébala aquí: [antonixix2.github.io/gestor-gastos](https://antonixix2.github.io/gestor-gastos/)**
 
 Hecha con **HTML, CSS y JavaScript sin librerías ni frameworks**. Las gráficas están dibujadas a mano con la API de Canvas y los datos se guardan en el `localStorage` del navegador.
 
