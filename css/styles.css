@@ -306,6 +306,8 @@ button, input, select { font: inherit; color: inherit; }
   grid-template-columns: 1fr 2fr 1fr;
   gap: .5rem;
 }
+/* Sin esto, los campos (sobre todo la fecha) no encogen y la página se desborda */
+.formulario > * { min-width: 0; }
 .formulario #btn-cancelar { grid-column: 3; }
 .formulario input, .formulario select {
   padding: .5rem .6rem;
@@ -375,7 +377,7 @@ input:focus, select:focus { outline: 2px solid #74c0fc; outline-offset: -1px; }
 }
 .pie .link { color: #868e96; }
 
-@media (max-width: 520px) {
+@media (max-width: 600px) {
   .formulario { grid-template-columns: 1fr 1fr; }
   #descripcion { grid-column: 1 / -1; order: -1; }
   .formulario button { grid-column: 1 / -1; }
