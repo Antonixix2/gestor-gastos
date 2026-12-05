@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mis gastos</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <main class="pagina">
+    <header class="cabecera">
+      <h1>Mis gastos</h1>
+      <div class="mes">
+        <button type="button" id="mes-anterior" aria-label="Mes anterior">‹</button>
+        <input type="month" id="mes" aria-label="Mes">
+        <button type="button" id="mes-siguiente" aria-label="Mes siguiente">›</button>
+      </div>
+    </header>
+
+    <!-- El círculo -->
+    <section class="circulo">
+      <div class="tarta" id="tarta">
+        <canvas id="grafica" role="img" aria-label="Gastos del mes por categoría"></canvas>
+        <div id="tooltip" class="tooltip" hidden></div>
+      </div>
+      <ul id="leyenda" class="leyenda"></ul>
+    </section>
+
+    <p class="totales">
+      Ingresos <strong id="total-ingresos" class="verde">0,00 €</strong>
+      <span class="sep">·</span>
+      Gastos <strong id="total-gastos" class="rojo">0,00 €</strong>
+      <span class="sep">·</span>
+      Te queda <strong id="total-balance">0,00 €</strong>
+    </p>
+    <p id="comparacion" class="comparacion" hidden></p>
+
+    <!-- Añadir -->
+    <form id="form-movimiento" class="formulario" novalidate>
+      <select id="tipo" aria-label="Tipo">
+        <option value="gasto">Gasto</option>
+        <option value="ingreso">Ingreso</option>
+      </select>
+      <input type="text" id="descripcion" maxlength="60" placeholder="¿En qué?" aria-label="Concepto">
+      <input type="number" id="importe" min="0.01" step="0.01" placeholder="€" aria-label="Importe">
+      <select id="categoria" aria-label="Categoría"></select>
+      <input type="date" id="fecha" aria-label="Fecha">
+      <button type="submit" id="btn-guardar">Añadir</button>
+      <button type="button" id="btn-cancelar" class="secundario" hidden>Cancelar</button>
+      <label class="repetir" id="label-repetir">
+        <input type="checkbox" id="repetir"> Se repite cada mes
+      </label>
+    </form>
+    <!-- Nueva categoría (se abre al elegir «+ Nueva categoría…») -->
+    <form id="form-categoria" class="form-categoria" hidden>
+      <input type="text" id="nombre-categoria" maxlength="20" placeholder="Nombre de la categoría" aria-label="Nombre de la categoría">
+      <input type="color" id="color-categoria" aria-label="Color de la categoría">
+      <button type="submit">Crear</button>
+      <button type="button" class="secundario" id="btn-cancelar-categoria">Cancelar</button>
+      <div id="mis-categorias" class="mis-categorias"></div>
+    </form>
+    <p id="error-form" class="error" role="alert"></p>
+    <p id="aviso-form" class="aviso" role="status" hidden></p>
+
+    <!-- Lista -->
+    <section>
+      <div class="titulo-seccion">
+        <h2 id="titulo-lista">Este mes</h2>
+        <input type="search" id="buscar" class="buscar" placeholder="Buscar en todos los meses…" aria-label="Buscar movimientos">
+      </div>
+      <ul id="lista" class="lista"></ul>
+      <div id="vacio" class="vacio" hidden>
+        <p>No hay nada apuntado este mes.</p>
+        <button type="button" class="link" id="btn-ejemplo">Poner datos de ejemplo</button>
+      </div>
+    </section>
+
+    <!-- Presupuestos -->
+    <section>
+      <div class="titulo-seccion">
+        <h2>Presupuestos</h2>
+        <button type="button" class="link" id="btn-editar-presupuestos">Editar</button>
+      </div>
+      <ul id="presupuestos" class="presupuestos"></ul>
+      <p id="sin-presupuestos" class="nota" hidden>
+        Pon un límite al mes por categoría y te aviso cuando te acerques.
+        <button type="button" class="link" id="btn-poner-presupuestos">Poner presupuestos</button>
+      </p>
+      <form id="form-presupuestos" class="form-presupuestos" hidden>
+        <div id="campos-presupuestos" class="campos-presupuestos"></div>
+        <div class="botones-presupuestos">
+          <button type="submit" class="boton">Guardar</button>
+          <button type="button" class="boton secundario" id="btn-cancelar-presupuestos">Cancelar</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Fijos -->
+    <section>
+      <h2>Fijos cada mes</h2>
+      <ul id="fijos" class="lista"></ul>
+      <p id="sin-fijos" class="nota" hidden>
+        Al añadir algo que pagas o cobras todos los meses (alquiler, Netflix, la nómina…),
+        marca «Se repite cada mes» y se apuntará solo.
+      </p>
+    </section>
+
+    <!-- Evolución -->
+    <section>
+      <h2>Últimos 6 meses</h2>
+      <p class="leyenda-barras">
+        <span class="punto" style="background:#37b24d"></span> Ingresos
+        <span class="punto" style="background:#f03e3e"></span> Gastos
+        <span class="pista">· haz clic en un mes para verlo</span>
+      </p>
+      <div class="barras">
+        <canvas id="grafica-meses" role="img" aria-label="Ingresos y gastos de los últimos 6 meses"></canvas>
+        <div id="tooltip-meses" class="tooltip tooltip--pequeno" hidden></div>
+      </div>
+    </section>
+
+    <footer class="pie">
+      <button type="button" class="link" id="btn-exportar">Exportar</button>
+      <label class="link">Importar<input type="file" id="input-importar" accept="application/json" hidden></label>
+      <button type="button" class="link" id="btn-borrar-todo">Borrar todo</button>
+    </footer>
+  </main>
+
+  <!-- Aviso con «Deshacer» tras borrar algo -->
+  <div id="toast" class="toast" role="status" hidden>
+    <span id="toast-texto"></span>
+    <button type="button" id="toast-deshacer">Deshacer</button>
+  </div>
+
+  <!-- app.js importa el resto de módulos (storage, charts, categorias, fechas) -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
