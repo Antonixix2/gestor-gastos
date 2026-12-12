@@ -6,7 +6,7 @@
 const CLAVE = 'gestor-gastos:movimientos';
 
 export function esMovimientoValido(m) {
-  return m && typeof m === 'object'
+  return Boolean(m) && typeof m === 'object'
     && (m.tipo === 'gasto' || m.tipo === 'ingreso')
     && typeof m.descripcion === 'string'
     && typeof m.importe === 'number' && m.importe > 0
@@ -50,8 +50,8 @@ export function guardarPresupuestos(presupuestos) {
 //   { id, tipo, descripcion, importe, categoria, dia: 1-31, desde: 'YYYY-MM', omitidos: ['YYYY-MM', ...] }
 const CLAVE_FIJOS = 'gestor-gastos:fijos';
 
-function esFijoValido(f) {
-  return f && typeof f.id === 'string'
+export function esFijoValido(f) {
+  return Boolean(f) && typeof f.id === 'string'
     && (f.tipo === 'gasto' || f.tipo === 'ingreso')
     && typeof f.descripcion === 'string'
     && typeof f.importe === 'number' && f.importe > 0
@@ -77,14 +77,16 @@ export function guardarFijos(fijos) {
 // Categorías creadas por el usuario: [{ tipo, nombre, color: '#rrggbb' }]
 const CLAVE_CATEGORIAS = 'gestor-gastos:categorias';
 
+export function esCategoriaValida(c) {
+  return Boolean(c) && (c.tipo === 'gasto' || c.tipo === 'ingreso')
+    && typeof c.nombre === 'string' && c.nombre.trim() !== ''
+    && /^#[0-9a-f]{6}$/i.test(c.color);
+}
+
 export function cargarCategorias() {
   try {
     const datos = JSON.parse(localStorage.getItem(CLAVE_CATEGORIAS));
-    return Array.isArray(datos)
-      ? datos.filter((c) => c && (c.tipo === 'gasto' || c.tipo === 'ingreso')
-        && typeof c.nombre === 'string' && c.nombre.trim()
-        && /^#[0-9a-f]{6}$/i.test(c.color))
-      : [];
+    return Array.isArray(datos) ? datos.filter(esCategoriaValida) : [];
   } catch {
     return [];
   }
@@ -95,17 +97,19 @@ export function guardarCategorias(categorias) {
 }
 
 // Objetivos de ahorro:
-//   { id, nombre, meta, fechaLimite: 'YYYY-MM-DD' | '', aportaciones: [{ fecha: 'YYYY-MM-DD', importe }] }
+//   { id, nombre, meta, fechaLimite: 'YYYY-MM-DD' | '', aportaciones: [{ fecha: 'YYYY-MM-DD', importe, origen? }] }
 // Sacar dinero de un objetivo se guarda como una aportación con importe negativo.
+// `origen` ('YYYY-MM') marca lo apartado desde «te sobraron X € en tal mes».
 const CLAVE_OBJETIVOS = 'gestor-gastos:objetivos';
 
-function esObjetivoValido(o) {
-  return o && typeof o.id === 'string'
-    && typeof o.nombre === 'string' && o.nombre.trim()
+export function esObjetivoValido(o) {
+  return Boolean(o) && typeof o.id === 'string'
+    && typeof o.nombre === 'string' && o.nombre.trim() !== ''
     && typeof o.meta === 'number' && o.meta > 0
     && (o.fechaLimite === '' || /^\d{4}-\d{2}-\d{2}$/.test(o.fechaLimite))
     && Array.isArray(o.aportaciones)
-    && o.aportaciones.every((a) => a && typeof a.importe === 'number' && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha));
+    && o.aportaciones.every((a) => a && typeof a.importe === 'number' && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha)
+      && (a.origen === undefined || /^\d{4}-\d{2}$/.test(a.origen)));
 }
 
 export function cargarObjetivos() {

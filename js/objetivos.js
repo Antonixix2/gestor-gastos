@@ -5,6 +5,7 @@
 import { cargarObjetivos, guardarObjetivos } from './storage.js';
 import { hoyISO, parseFecha } from './fechas.js';
 import { formatoMoneda, formatoFechaConAño, generarId, redondear, crear } from './utilidades.js';
+import { ahorrado, cuotaMensual } from './calculos.js';
 
 let objetivos = cargarObjetivos();
 let opciones = { mostrarDeshacer: () => {}, alCambiar: () => {} };
@@ -21,27 +22,43 @@ const dom = {
   btnNuevo: $('#btn-nuevo-objetivo'),
 };
 
-/** Dinero que hay ahora mismo en un objetivo. */
-function ahorrado(objetivo) {
-  return redondear(objetivo.aportaciones.reduce((t, a) => t + a.importe, 0));
-}
-
 /** Total apartado entre todos los objetivos (para las estadísticas). */
 export function totalApartado() {
   return objetivos.reduce((t, o) => t + ahorrado(o), 0);
+}
+
+/** Copia de la lista (para calcular lo sobrante de un mes o hacer la copia de seguridad). */
+export function listaObjetivos() {
+  return objetivos.map((o) => ({ ...o, aportaciones: [...o.aportaciones] }));
+}
+
+/** Objetivos a los que aún les falta dinero, con lo que les falta. */
+export function objetivosPendientes() {
+  return objetivos
+    .map((o) => ({ id: o.id, nombre: o.nombre, falta: redondear(o.meta - ahorrado(o)) }))
+    .filter((o) => o.falta > 0);
+}
+
+/**
+ * Aparta dinero en un objetivo. `origen` ('YYYY-MM') indica que viene de lo que sobró ese mes.
+ * Devuelve una función que lo deshace.
+ */
+export function apartar(id, importe, origen) {
+  const objetivo = objetivos.find((o) => o.id === id);
+  if (!objetivo || !(importe > 0)) return null;
+  const aportacion = { fecha: hoyISO(), importe: redondear(importe), ...(origen ? { origen } : {}) };
+  objetivo.aportaciones.push(aportacion);
+  guardar();
+  return () => {
+    objetivo.aportaciones = objetivo.aportaciones.filter((a) => a !== aportacion);
+    guardar();
+  };
 }
 
 function guardar() {
   guardarObjetivos(objetivos);
   renderObjetivos(false);
   opciones.alCambiar();
-}
-
-// Meses que quedan hasta la fecha límite contando desde el mes actual (el mes actual cuenta)
-function mesesHasta(fechaLimite) {
-  const hoy = new Date();
-  const limite = parseFecha(fechaLimite);
-  return (limite.getFullYear() - hoy.getFullYear()) * 12 + (limite.getMonth() - hoy.getMonth()) + 1;
 }
 
 /** Frase de estado: lo que falta y, si hay fecha, cuánto ahorrar al mes. */
@@ -54,8 +71,7 @@ function textoEstado(objetivo, falta) {
   if (objetivo.fechaLimite < hoyISO()) {
     return { texto: `${texto} · la fecha (${formatoFechaConAño.format(parseFecha(objetivo.fechaLimite))}) ya ha pasado`, clase: 'atrasado' };
   }
-  const meses = mesesHasta(objetivo.fechaLimite);
-  const alMes = falta / meses;
+  const { meses, alMes } = cuotaMensual(falta, objetivo.fechaLimite);
   texto += ` · hasta el ${formatoFechaConAño.format(parseFecha(objetivo.fechaLimite))}`;
   texto += meses === 1
     ? ` · tendrías que apartarlo este mes`

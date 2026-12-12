@@ -1,0 +1,10 @@
+{
+  "name": "gestor-gastos",
+  "version": "1.0.0",
+  "description": "App web para llevar las cuentas personales",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\""
+  }
+}

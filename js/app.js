@@ -4,11 +4,16 @@
 import * as Storage from './storage.js';
 import * as Charts from './charts.js';
 import { CATEGORIAS, COLORES_LIBRES, añadirACategorias, colorDe } from './categorias.js';
-import { claveMes, hoyISO, parseFecha, desplazarMes, diasDelMes, nombreMes } from './fechas.js';
+import { claveMes, hoyISO, parseFecha, desplazarMes, nombreMes } from './fechas.js';
 import {
   formatoMoneda, formatoFecha, formatoFechaConAño, generarId, sumar, crear, crearPunto, nombreDe, normalizar,
 } from './utilidades.js';
-import { iniciarObjetivos, renderObjetivos, totalApartado } from './objetivos.js';
+import {
+  iniciarObjetivos, renderObjetivos, totalApartado, listaObjetivos, objetivosPendientes, apartar,
+} from './objetivos.js';
+import {
+  fijosPendientes, prevision, sugerenciasConcepto, buscarSugerencia, aCSV, sobranteDelMes, crearCopia, combinarCopia,
+} from './calculos.js';
 import { renderEstadisticas } from './estadisticas.js';
 
 // ---------- Configuración ----------
@@ -42,6 +47,12 @@ const dom = {
   tooltip: $('#tooltip'),
   leyenda: $('#leyenda'),
   comparacion: $('#comparacion'),
+  prevision: $('#prevision'),
+  formSobrante: $('#form-sobrante'),
+  textoSobrante: $('#texto-sobrante'),
+  importeSobrante: $('#importe-sobrante'),
+  objetivoSobrante: $('#objetivo-sobrante'),
+  conceptos: $('#conceptos'),
   graficaMeses: $('#grafica-meses'),
   tooltipMeses: $('#tooltip-meses'),
   aviso: $('#aviso-form'),
@@ -88,6 +99,7 @@ const dom = {
   tituloLista: $('#titulo-lista'),
   lista: $('#lista'),
   vacio: $('#vacio'),
+  anuncio: $('#anuncio'),
 };
 
 // ---------- Utilidades ----------
@@ -111,6 +123,26 @@ function rellenarCategorias(seleccionada) {
   if (seleccionada) dom.categoria.value = seleccionada;
   dom.categoria.dataset.anterior = dom.categoria.value;
   if (!dom.formCategoria.hidden) renderMisCategorias();
+  rellenarConceptos();
+}
+
+// ---------- Autocompletar conceptos ----------
+const MAX_SUGERENCIAS = 50;
+let sugerencias = [];
+
+// El <datalist> propone los conceptos ya usados, del más usado al menos
+function rellenarConceptos() {
+  sugerencias = sugerenciasConcepto(estado.movimientos, dom.tipo.value);
+  dom.conceptos.replaceChildren(...sugerencias.slice(0, MAX_SUGERENCIAS).map((s) => new Option(s.descripcion)));
+}
+
+// Al escribir (o elegir) un concepto conocido, se pone la categoría que se usó la última vez
+function sugerirCategoria() {
+  const s = buscarSugerencia(sugerencias, dom.descripcion.value);
+  if (s && s.categoria in CATEGORIAS[dom.tipo.value]) {
+    dom.categoria.value = s.categoria;
+    dom.categoria.dataset.anterior = s.categoria;
+  }
 }
 
 // ---------- Categorías propias ----------
@@ -336,10 +368,102 @@ function dibujarTarta() {
     resaltado: estado.resaltado,
     titulo: movsMes.length ? 'Te queda' : 'Sin datos',
     cifra: formatoMoneda.format(queda),
-    colorCifra: queda < 0 ? '#e03131' : queda > 0 ? '#2b8a3e' : '#222',
+    colorCifra: Charts.colorCSS(queda < 0 ? 'rojo' : queda > 0 ? 'verde' : 'texto'),
   });
-  [...dom.leyenda.children].forEach((li, i) =>
-    li.classList.toggle('activa', i === estado.resaltado || estado.quesitos[i]?.etiqueta === estado.filtro));
+  [...dom.leyenda.children].forEach((li, i) => {
+    const filtrada = estado.quesitos[i]?.etiqueta === estado.filtro;
+    li.classList.toggle('activa', i === estado.resaltado || filtrada);
+    if (li.hasAttribute('aria-pressed')) li.setAttribute('aria-pressed', String(filtrada));
+  });
+  dom.grafica.setAttribute('aria-label', describirTarta(queda));
+}
+
+// ---------- Accesibilidad ----------
+// Texto que lee un lector de pantalla en lugar del dibujo
+function describirTarta(queda) {
+  if (!estado.quesitos.length) return `Sin gastos en ${nombreMes(estado.mes)}.`;
+  const partes = estado.quesitos.map((q) => `${q.etiqueta} ${formatoMoneda.format(q.valor)}`);
+  return `${queda < 0 ? 'Te pasas' : 'Te queda'} ${formatoMoneda.format(Math.abs(queda))} en ${nombreMes(estado.mes)}. `
+    + `Gastos por categoría: ${partes.join(', ')}.`;
+}
+
+function anunciar(texto) {
+  dom.anuncio.textContent = texto;
+}
+
+function textoQuesito(i) {
+  const q = estado.quesitos[i];
+  const total = estado.quesitos.reduce((s, q2) => s + q2.valor, 0);
+  return `${q.etiqueta}: ${formatoMoneda.format(q.valor)}, ${Math.round((q.valor / total) * 100)} %`
+    + ` (${i + 1} de ${estado.quesitos.length})`;
+}
+
+// Resalta un quesito desde el teclado, con el tooltip en el centro de ese quesito
+function resaltarConTeclado(i) {
+  const p = Charts.puntoDeQuesito(dom.grafica, i);
+  if (!p) return;
+  resaltar(i, p.x, p.y);
+  anunciar(textoQuesito(i));
+}
+
+// Flechas para moverse, Inicio/Fin, Intro o espacio para filtrar y Escape para salir.
+// Devuelve el índice nuevo, o null si la tecla no es de navegación.
+function moverConTeclas(e, actual, n) {
+  const teclas = {
+    ArrowRight: actual + 1, ArrowDown: actual + 1, ArrowLeft: actual - 1, ArrowUp: actual - 1, Home: 0, End: n - 1,
+  };
+  if (!(e.key in teclas) || !n) return null;
+  e.preventDefault();
+  return actual === -1 && (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+    ? n - 1
+    : (teclas[e.key] + n) % n;
+}
+
+function tecladoTarta(e) {
+  const n = estado.quesitos.length;
+  const nuevo = moverConTeclas(e, estado.resaltado, n);
+  if (nuevo !== null) { resaltarConTeclado(nuevo); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && estado.resaltado !== -1) {
+    e.preventDefault();
+    const { etiqueta } = estado.quesitos[estado.resaltado];
+    alternarFiltro(etiqueta);
+    if (etiqueta !== ETIQUETA_AHORRO) {
+      anunciar(estado.filtro ? `Lista filtrada por ${etiqueta}` : 'Se ve todo el mes');
+    }
+  } else if (e.key === 'Escape') {
+    resaltar(-1);
+  }
+}
+
+let mesConTeclado = -1;
+function tecladoBarras(e) {
+  const nuevo = moverConTeclas(e, mesConTeclado, estado.meses.length);
+  if (nuevo !== null) {
+    mesConTeclado = nuevo;
+    dibujarBarras(nuevo);
+    tooltipMes(nuevo, Charts.centroDeMes(dom.graficaMeses, nuevo), dom.graficaMeses.clientHeight / 2);
+    const m = estado.meses[nuevo];
+    anunciar(`${nombreMes(m.clave, { month: 'long', year: 'numeric' })}: ingresos ${formatoMoneda.format(m.ingresos)}, `
+      + `gastos ${formatoMoneda.format(m.gastos)}`);
+    return;
+  }
+  if ((e.key === 'Enter' || e.key === ' ') && mesConTeclado !== -1) {
+    e.preventDefault();
+    const { clave } = estado.meses[mesConTeclado];
+    cambiarMes(clave);
+    // La ventana de 6 meses puede haberse movido: seguimos resaltando el mismo mes
+    mesConTeclado = estado.meses.findIndex((m) => m.clave === clave);
+    dibujarBarras(mesConTeclado);
+    anunciar(`Mostrando ${nombreMes(clave, { month: 'long', year: 'numeric' })}`);
+  } else if (e.key === 'Escape') {
+    salirDeBarras();
+  }
+}
+
+function salirDeBarras() {
+  mesConTeclado = -1;
+  dibujarBarras();
+  tooltipMes(-1);
 }
 
 function mostrarTooltip(i, x, y) {
@@ -417,6 +541,12 @@ function renderLeyenda() {
   dom.leyenda.replaceChildren(...estado.quesitos.map((q, i) => {
     const li = crear('li');
     li.dataset.indice = i;
+    li.tabIndex = 0;
+    // «Te queda» no filtra nada, así que no es un botón
+    if (q.etiqueta !== ETIQUETA_AHORRO) {
+      li.setAttribute('role', 'button');
+      li.setAttribute('aria-pressed', String(q.etiqueta === estado.filtro));
+    }
     li.append(crearPunto(q.color), q.etiqueta,
       crear('span', 'cifra', `${Math.round((q.valor / total) * 100)}%`));
     return li;
@@ -649,27 +779,10 @@ function guardarPresupuestos(e) {
 // Crea los movimientos de cada fijo que falten, desde su primer mes hasta el mes actual.
 // No se adelanta a meses futuros: el gasto se apunta cuando llega su mes.
 function aplicarFijos() {
-  const hoy = claveMes(new Date());
-  let hayNuevos = false;
-  estado.fijos.forEach((fijo) => {
-    for (let mes = fijo.desde; mes <= hoy; mes = desplazarMes(mes, 1)) {
-      if (fijo.omitidos.includes(mes)) continue;
-      const yaEsta = estado.movimientos.some((m) => m.fijoId === fijo.id && m.fecha.startsWith(mes));
-      if (yaEsta) continue;
-      const dia = Math.min(fijo.dia, diasDelMes(mes)); // el 31 en febrero pasa a ser el 28/29
-      estado.movimientos.push({
-        id: generarId(),
-        tipo: fijo.tipo,
-        descripcion: fijo.descripcion,
-        importe: fijo.importe,
-        categoria: fijo.categoria,
-        fecha: `${mes}-${String(dia).padStart(2, '0')}`,
-        fijoId: fijo.id,
-      });
-      hayNuevos = true;
-    }
-  });
-  if (hayNuevos) Storage.guardar(estado.movimientos);
+  const nuevos = fijosPendientes(estado.fijos, estado.movimientos, claveMes(new Date()), generarId);
+  if (!nuevos.length) return;
+  estado.movimientos.push(...nuevos);
+  Storage.guardar(estado.movimientos);
 }
 
 function renderFijos() {
@@ -740,6 +853,9 @@ function dibujarBarras(resaltado = -1) {
     seleccionado: estado.meses.findIndex((m) => m.clave === estado.mes),
     resaltado,
   });
+  dom.graficaMeses.setAttribute('aria-label', `Ingresos y gastos de los últimos 6 meses. ${estado.meses
+    .map((m) => `${nombreMes(m.clave)}: ingresos ${formatoMoneda.format(m.ingresos)}, gastos ${formatoMoneda.format(m.gastos)}`)
+    .join('. ')}.`);
 }
 
 function tooltipMes(i, x, y) {
@@ -780,6 +896,67 @@ function renderComparacion(movsMes) {
     ` de gasto que en ${mesAnterior} (${formatoMoneda.format(gastosAntes)}).`);
 }
 
+// ---------- Previsión de fin de mes ----------
+function renderPrevision() {
+  const p = dom.prevision;
+  const datos = prevision(estado.movimientos, estado.mes);
+  if (!datos) { p.hidden = true; return; }
+
+  const gasto = crear('strong', '', formatoMoneda.format(datos.gastoPrevisto));
+  p.hidden = false;
+  if (!datos.ingresos) {
+    p.replaceChildren('A este ritmo acabarás el mes gastando unos ', gasto, '.');
+    return;
+  }
+  if (datos.quedaria >= 0) {
+    p.replaceChildren('A este ritmo acabarás el mes gastando unos ', gasto,
+      ' y te quedarán ', crear('strong', 'verde', formatoMoneda.format(datos.quedaria)), '.');
+  } else {
+    gasto.className = 'rojo';
+    p.replaceChildren('Cuidado: a este ritmo gastarás unos ', gasto, ', ',
+      crear('strong', 'rojo', `${formatoMoneda.format(-datos.quedaria)} más`), ' de lo que has ingresado.');
+  }
+}
+
+// ---------- Pasar lo que sobró a un objetivo ----------
+// Solo en meses ya terminados: el mes actual aún puede cambiar
+function renderSobrante() {
+  const form = dom.formSobrante;
+  const pendientes = objetivosPendientes();
+  const { disponible } = sobranteDelMes(estado.movimientos, listaObjetivos(), estado.mes);
+  if (estado.mes >= claveMes(new Date()) || disponible <= 0 || !pendientes.length) {
+    form.hidden = true;
+    return;
+  }
+  // Si ya estaba visible para este mes, no pisamos lo que el usuario haya escrito
+  if (form.hidden || form.dataset.mes !== estado.mes) {
+    dom.objetivoSobrante.replaceChildren(...pendientes.map((o) => new Option(o.nombre, o.id)));
+    dom.importeSobrante.value = Math.min(disponible, pendientes[0].falta).toFixed(2);
+  }
+  form.dataset.mes = estado.mes;
+  dom.importeSobrante.max = disponible;
+  dom.textoSobrante.replaceChildren(`En ${nombreMes(estado.mes)} te sobraron `,
+    crear('strong', 'verde', formatoMoneda.format(disponible)), '. ¿Lo apartas?');
+  form.hidden = false;
+}
+
+function apartarSobrante(e) {
+  e.preventDefault();
+  const { disponible } = sobranteDelMes(estado.movimientos, listaObjetivos(), estado.mes);
+  const importe = Math.min(Math.round(parseFloat(dom.importeSobrante.value) * 100) / 100, disponible);
+  if (!(importe > 0)) { dom.importeSobrante.focus(); return; }
+  const nombre = dom.objetivoSobrante.selectedOptions[0]?.textContent;
+  const deshacer = apartar(dom.objetivoSobrante.value, importe, estado.mes);
+  if (!deshacer) return;
+  dom.formSobrante.hidden = true;
+  renderSobrante();
+  mostrarDeshacer(`${formatoMoneda.format(importe)} apartados en «${nombre}»`, () => {
+    deshacer();
+    dom.formSobrante.hidden = true;
+    renderSobrante();
+  });
+}
+
 // ---------- Render general ----------
 function render() {
   dom.mes.value = estado.mes;
@@ -799,6 +976,9 @@ function render() {
   if (!estado.quesitos.some((q) => q.etiqueta === estado.filtro)) estado.filtro = null;
 
   renderComparacion(movsMes);
+  renderPrevision();
+  renderSobrante();
+  rellenarConceptos();
   rellenarFiltroCategorias(); // por si se ha creado o borrado alguna categoría
   pintarEstadisticas();
   renderPresupuestos(movsMes);
@@ -875,34 +1055,74 @@ function cargarEjemplo() {
   persistir();
 }
 
-// ---------- Exportar / importar / borrar ----------
-function exportar() {
-  const blob = new Blob([JSON.stringify(estado.movimientos, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
+// ---------- Copia de seguridad, CSV y borrar ----------
+function descargar(contenido, tipo, nombre) {
+  const url = URL.createObjectURL(new Blob([contenido], { type: tipo }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `gastos-${hoyISO()}.json`;
+  a.download = nombre;
   a.click();
   URL.revokeObjectURL(url);
 }
 
-async function importar(e) {
+function datosActuales() {
+  return {
+    movimientos: estado.movimientos,
+    presupuestos: estado.presupuestos,
+    fijos: estado.fijos,
+    categorias: Storage.cargarCategorias(),
+    objetivos: listaObjetivos(),
+  };
+}
+
+// Todo en un JSON: movimientos, presupuestos, fijos, categorías propias y objetivos
+function guardarCopia() {
+  descargar(JSON.stringify(crearCopia(datosActuales()), null, 2), 'application/json', `mis-gastos-${hoyISO()}.json`);
+}
+
+function exportarCSV() {
+  descargar(aCSV(estado.movimientos), 'text/csv;charset=utf-8', `movimientos-${hoyISO()}.csv`);
+}
+
+function plural(n, uno, varios) {
+  return `${n} ${n === 1 ? uno : varios}`;
+}
+
+// Se junta con lo que ya hay: no se borra nada y lo repetido (mismo id o nombre) no se duplica
+async function cargarCopia(e) {
   const archivo = e.target.files[0];
   e.target.value = '';
   if (!archivo) return;
+  let resultado;
   try {
-    const datos = JSON.parse(await archivo.text());
-    if (!Array.isArray(datos)) throw new Error('formato');
-    const ids = new Set(estado.movimientos.map((m) => m.id));
-    const nuevos = datos.filter(Storage.esMovimientoValido)
-      .map((m) => ({ ...m, id: m.id ?? generarId() }))
-      .filter((m) => !ids.has(m.id));
-    estado.movimientos.push(...nuevos);
-    persistir();
-    alert(`Importados ${nuevos.length} movimientos.`);
+    resultado = combinarCopia(datosActuales(), JSON.parse(await archivo.text()), generarId);
   } catch {
-    alert('Ese archivo no es un JSON de movimientos válido.');
+    alert('Ese archivo no es una copia de «Mis gastos».');
+    return;
   }
+  const { cuentas } = resultado;
+  estado.movimientos = resultado.movimientos;
+  if (resultado.fijos) {
+    estado.fijos = resultado.fijos;
+    estado.presupuestos = resultado.presupuestos;
+    Storage.guardarFijos(estado.fijos);
+    Storage.guardarPresupuestos(estado.presupuestos);
+    Storage.guardarObjetivos(resultado.objetivos);
+    const nuevas = resultado.categorias.slice(Storage.cargarCategorias().length);
+    Storage.guardarCategorias(resultado.categorias);
+    nuevas.forEach(añadirACategorias);
+    renderObjetivos();
+    rellenarCategorias();
+  }
+  aplicarFijos();
+  persistir();
+
+  const partes = [plural(cuentas.movimientos, 'movimiento', 'movimientos')];
+  if (cuentas.fijos) partes.push(plural(cuentas.fijos, 'fijo', 'fijos'));
+  if (cuentas.categorias) partes.push(plural(cuentas.categorias, 'categoría', 'categorías'));
+  if (cuentas.objetivos) partes.push(plural(cuentas.objetivos, 'objetivo', 'objetivos'));
+  if (cuentas.presupuestos) partes.push(plural(cuentas.presupuestos, 'presupuesto', 'presupuestos'));
+  alert(`Copia cargada: ${partes.join(', ')}.`);
 }
 
 function borrarTodo() {
@@ -918,6 +1138,7 @@ function borrarTodo() {
 // ---------- Eventos ----------
 dom.form.addEventListener('submit', onSubmit);
 dom.tipo.addEventListener('change', () => rellenarCategorias());
+dom.descripcion.addEventListener('input', sugerirCategoria);
 
 // Categorías propias
 dom.categoria.addEventListener('change', () => {
@@ -985,6 +1206,23 @@ dom.leyenda.addEventListener('mouseover', (e) => {
   resaltar(i, p.x, p.y);
 });
 dom.leyenda.addEventListener('mouseleave', () => resaltar(-1));
+dom.leyenda.addEventListener('focusin', (e) => {
+  const li = e.target.closest('li');
+  if (li) resaltarConTeclado(Number(li.dataset.indice));
+});
+dom.leyenda.addEventListener('focusout', () => resaltar(-1));
+dom.leyenda.addEventListener('keydown', (e) => {
+  const li = e.target.closest('li');
+  if (!li || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  li.click();
+});
+
+// Teclado sobre las gráficas
+dom.grafica.addEventListener('keydown', tecladoTarta);
+dom.grafica.addEventListener('blur', () => resaltar(-1));
+dom.graficaMeses.addEventListener('keydown', tecladoBarras);
+dom.graficaMeses.addEventListener('blur', salirDeBarras);
 dom.leyenda.addEventListener('click', (e) => {
   const li = e.target.closest('li');
   if (li) alternarFiltro(estado.quesitos[li.dataset.indice].etiqueta);
@@ -995,8 +1233,9 @@ $('#mes-anterior').addEventListener('click', () => cambiarMes(desplazarMes(estad
 $('#mes-siguiente').addEventListener('click', () => cambiarMes(desplazarMes(estado.mes, 1)));
 
 $('#btn-ejemplo').addEventListener('click', cargarEjemplo);
-$('#btn-exportar').addEventListener('click', exportar);
-$('#input-importar').addEventListener('change', importar);
+$('#btn-exportar').addEventListener('click', guardarCopia);
+$('#btn-csv').addEventListener('click', exportarCSV);
+$('#input-importar').addEventListener('change', cargarCopia);
 $('#btn-borrar-todo').addEventListener('click', borrarTodo);
 
 let temporizador;
@@ -1009,6 +1248,9 @@ window.addEventListener('resize', () => {
     dibujarBarras();
   }, 150);
 });
+
+// Si el sistema cambia entre modo claro y oscuro, las gráficas se redibujan con los nuevos colores
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
 
 // Sincronizar si se cambian los datos en otra pestaña
 window.addEventListener('storage', () => {
@@ -1045,6 +1287,8 @@ dom.graficaMeses.addEventListener('click', (e) => {
   if (i !== -1) cambiarMes(estado.meses[i].clave);
 });
 
+dom.formSobrante.addEventListener('submit', apartarSobrante);
+
 dom.fijos.addEventListener('click', (e) => {
   const boton = e.target.closest('button[data-fijo]');
   if (boton) dejarDeRepetir(boton.dataset.fijo);
@@ -1052,6 +1296,14 @@ dom.fijos.addEventListener('click', (e) => {
 
 // ---------- Inicio ----------
 aplicarFijos(); // apunta los fijos de los meses que hayan pasado desde la última visita
-iniciarObjetivos({ mostrarDeshacer, alCambiar: pintarEstadisticas });
+iniciarObjetivos({
+  mostrarDeshacer,
+  alCambiar: () => { pintarEstadisticas(); renderSobrante(); },
+});
 resetFormulario();
 render();
+
+// Service worker: permite instalar la app y usarla sin conexión
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => { /* sin él la app funciona igual, solo que no offline */ });
+}

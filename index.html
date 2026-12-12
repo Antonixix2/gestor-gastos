@@ -3,7 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Apunta tus ingresos y gastos y mira en qué se va el dinero.">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#17191c" media="(prefers-color-scheme: dark)">
   <title>Mis gastos</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="iconos/favicon-32.png" type="image/png">
+  <link rel="apple-touch-icon" href="iconos/apple-touch-icon.png">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -20,7 +26,7 @@
     <!-- El círculo -->
     <section class="circulo">
       <div class="tarta" id="tarta">
-        <canvas id="grafica" role="img" aria-label="Gastos del mes por categoría"></canvas>
+        <canvas id="grafica" role="img" tabindex="0" aria-label="Gastos del mes por categoría" aria-describedby="ayuda-graficas"></canvas>
         <div id="tooltip" class="tooltip" hidden></div>
       </div>
       <ul id="leyenda" class="leyenda"></ul>
@@ -34,6 +40,17 @@
       Te queda <strong id="total-balance">0,00 €</strong>
     </p>
     <p id="comparacion" class="comparacion" hidden></p>
+    <p id="prevision" class="comparacion prevision" hidden></p>
+    <!-- Lo que sobró en un mes ya cerrado, para pasarlo a un objetivo -->
+    <form id="form-sobrante" class="sobrante" novalidate hidden>
+      <span id="texto-sobrante"></span>
+      <span class="sobrante__campos">
+        <input type="number" id="importe-sobrante" min="0.01" step="0.01" aria-label="Cantidad a apartar">
+        <span>€ a</span>
+        <select id="objetivo-sobrante" aria-label="Objetivo"></select>
+        <button type="submit">Apartar</button>
+      </span>
+    </form>
 
     <!-- Añadir -->
     <form id="form-movimiento" class="formulario" novalidate>
@@ -41,7 +58,8 @@
         <option value="gasto">Gasto</option>
         <option value="ingreso">Ingreso</option>
       </select>
-      <input type="text" id="descripcion" maxlength="60" placeholder="¿En qué?" aria-label="Concepto">
+      <input type="text" id="descripcion" maxlength="60" placeholder="¿En qué?" aria-label="Concepto" list="conceptos" autocomplete="off">
+      <datalist id="conceptos"></datalist>
       <input type="number" id="importe" min="0.01" step="0.01" placeholder="€" aria-label="Importe">
       <select id="categoria" aria-label="Categoría"></select>
       <input type="date" id="fecha" aria-label="Fecha">
@@ -170,7 +188,7 @@
         <span class="pista">· haz clic en un mes para verlo</span>
       </p>
       <div class="barras">
-        <canvas id="grafica-meses" role="img" aria-label="Ingresos y gastos de los últimos 6 meses"></canvas>
+        <canvas id="grafica-meses" role="img" tabindex="0" aria-label="Ingresos y gastos de los últimos 6 meses" aria-describedby="ayuda-graficas"></canvas>
         <div id="tooltip-meses" class="tooltip tooltip--pequeno" hidden></div>
       </div>
     </section>
@@ -191,11 +209,16 @@
     </section>
 
     <footer class="pie">
-      <button type="button" class="link" id="btn-exportar">Exportar</button>
-      <label class="link">Importar<input type="file" id="input-importar" accept="application/json" hidden></label>
+      <button type="button" class="link" id="btn-exportar" title="Descarga todo (movimientos, presupuestos, fijos, categorías y objetivos) en un archivo">Guardar copia</button>
+      <label class="link" title="Junta una copia guardada con lo que ya tienes, sin borrar nada">Cargar copia<input type="file" id="input-importar" accept="application/json,.json" hidden></label>
+      <button type="button" class="link" id="btn-csv" title="Los movimientos en una tabla para Excel o Google Sheets">Exportar a Excel (CSV)</button>
       <button type="button" class="link" id="btn-borrar-todo">Borrar todo</button>
     </footer>
   </main>
+
+  <!-- Para lectores de pantalla: cómo usar las gráficas con el teclado y qué hay seleccionado -->
+  <p id="ayuda-graficas" class="sr-only">Usa las flechas para recorrerla e Intro para seleccionar.</p>
+  <p id="anuncio" class="sr-only" aria-live="polite"></p>
 
   <!-- Aviso con «Deshacer» tras borrar algo -->
   <div id="toast" class="toast" role="status" hidden>

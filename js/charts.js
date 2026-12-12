@@ -4,6 +4,11 @@
  */
 const geometrias = new WeakMap(); // canvas -> { cx, cy, rInt, rExt, quesitos }
 
+/** Color de una variable CSS (así las gráficas siguen el modo claro u oscuro). */
+export function colorCSS(nombre) {
+  return getComputedStyle(document.documentElement).getPropertyValue(`--${nombre}`).trim();
+}
+
 function preparar(canvas) {
   const dpr = window.devicePixelRatio || 1;
   const { width, height } = canvas.getBoundingClientRect();
@@ -20,7 +25,7 @@ function preparar(canvas) {
  * @param {{etiqueta:string, valor:number, color:string}[]} datos
  * @param {{resaltado?:number, titulo:string, cifra:string, colorCifra?:string}} opciones
  */
-export function tarta(canvas, datos, { resaltado = -1, titulo, cifra, colorCifra = '#222' }) {
+export function tarta(canvas, datos, { resaltado = -1, titulo, cifra, colorCifra = colorCSS('texto') }) {
   const { ctx, ancho, alto } = preparar(canvas);
   const cx = ancho / 2;
   const cy = alto / 2;
@@ -34,7 +39,7 @@ export function tarta(canvas, datos, { resaltado = -1, titulo, cifra, colorCifra
     ctx.beginPath();
     ctx.arc(cx, cy, rExt, 0, Math.PI * 2);
     ctx.arc(cx, cy, rInt, 0, Math.PI * 2, true);
-    ctx.fillStyle = '#f1f3f5';
+    ctx.fillStyle = colorCSS('superficie');
     ctx.fill();
   }
 
@@ -57,8 +62,8 @@ export function tarta(canvas, datos, { resaltado = -1, titulo, cifra, colorCifra
     ctx.globalAlpha = resaltado === -1 || i === resaltado ? 1 : 0.45;
     ctx.fill();
     ctx.globalAlpha = 1;
-    // Línea blanca entre quesitos
-    ctx.strokeStyle = '#fff';
+    // Línea del color del fondo entre quesitos
+    ctx.strokeStyle = colorCSS('fondo');
     ctx.lineWidth = 2;
     ctx.stroke();
 
@@ -68,7 +73,7 @@ export function tarta(canvas, datos, { resaltado = -1, titulo, cifra, colorCifra
   // Texto del centro
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#868e96';
+  ctx.fillStyle = colorCSS('apagado');
   ctx.font = '14px system-ui, sans-serif';
   ctx.fillText(titulo, cx, cy - 14);
   ctx.fillStyle = colorCifra;
@@ -128,7 +133,7 @@ export function barras(canvas, meses, { seleccionado = -1, resaltado = -1 } = {}
   // Fondo gris del mes seleccionado y del mes bajo el ratón
   [seleccionado, resaltado].forEach((i, n) => {
     if (i < 0) return;
-    ctx.fillStyle = n === 0 ? '#f1f3f5' : '#f8f9fa';
+    ctx.fillStyle = colorCSS(n === 0 ? 'superficie' : 'superficie-2');
     ctx.fillRect(margen.izquierda + grupoW * i + 2, 0, grupoW - 4, alto);
   });
 
@@ -139,12 +144,12 @@ export function barras(canvas, meses, { seleccionado = -1, resaltado = -1 } = {}
   for (let i = 0; i <= 4; i++) {
     const valor = (maxEje / 4) * i;
     const py = Math.round(y(valor)) + 0.5;
-    ctx.strokeStyle = i === 0 ? '#ced4da' : '#f1f3f5';
+    ctx.strokeStyle = colorCSS(i === 0 ? 'linea-fuerte' : 'superficie');
     ctx.beginPath();
     ctx.moveTo(margen.izquierda, py);
     ctx.lineTo(ancho, py);
     ctx.stroke();
-    ctx.fillStyle = '#adb5bd';
+    ctx.fillStyle = colorCSS('apagado');
     ctx.fillText(Math.round(valor).toLocaleString('es-ES'), margen.izquierda - 8, py);
   }
 
@@ -159,7 +164,7 @@ export function barras(canvas, meses, { seleccionado = -1, resaltado = -1 } = {}
     ctx.fillStyle = '#f03e3e';
     ctx.fillRect(centro + 1, y(m.gastos), barraW, base - y(m.gastos));
 
-    ctx.fillStyle = i === seleccionado ? '#222' : '#868e96';
+    ctx.fillStyle = colorCSS(i === seleccionado ? 'texto' : 'apagado');
     ctx.font = `${i === seleccionado ? 'bold ' : ''}12px system-ui, sans-serif`;
     ctx.fillText(m.etiqueta, centro, base + 8);
   });
@@ -173,4 +178,10 @@ export function mesEn(canvas, x) {
   if (!g || x < g.izquierda) return -1;
   const i = Math.floor((x - g.izquierda) / g.grupoW);
   return i < g.n ? i : -1;
+}
+
+/** Centro (x) de la columna del mes i, para colocar el tooltip al usar el teclado. */
+export function centroDeMes(canvas, i) {
+  const g = geometrias.get(canvas);
+  return g ? g.izquierda + g.grupoW * i + g.grupoW / 2 : 0;
 }

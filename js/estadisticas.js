@@ -1,22 +1,13 @@
 /**
  * Estadísticas de un año: totales, ahorro, medias, el mes con más y menos gasto,
- * el gasto más grande y el reparto por categorías.
+ * el gasto más grande y el reparto por categorías. Los números salen de resumenAño().
  */
 import { CATEGORIAS } from './categorias.js';
 import { parseFecha, nombreMes } from './fechas.js';
-import { formatoMoneda, formatoFechaConAño, sumar, crear, crearPunto, nombreDe } from './utilidades.js';
+import { formatoMoneda, formatoFechaConAño, crear, crearPunto, nombreDe } from './utilidades.js';
+import { resumenAño } from './calculos.js';
 
 const euros = (v) => formatoMoneda.format(v);
-
-/** Agrupa una lista de movimientos por una clave y suma los gastos de cada grupo. */
-function gastosPor(movs, clave) {
-  const grupos = new Map();
-  movs.filter((m) => m.tipo === 'gasto').forEach((m) => {
-    const k = clave(m);
-    grupos.set(k, (grupos.get(k) ?? 0) + m.importe);
-  });
-  return [...grupos].sort((a, b) => b[1] - a[1]); // [[clave, total], ...] de mayor a menor
-}
 
 function fila(titulo, valor, detalle, clase = '') {
   const div = crear('div', 'estadistica');
@@ -30,63 +21,50 @@ function fila(titulo, valor, detalle, clase = '') {
  * @param {{ lista: HTMLElement, categorias: HTMLElement, movimientos: object[], año: number, apartado: number }} datos
  */
 export function renderEstadisticas({ lista, categorias, movimientos, año, apartado }) {
-  const delAño = movimientos.filter((m) => m.fecha.startsWith(`${año}-`));
+  const r = resumenAño(movimientos, año);
 
-  if (!delAño.length) {
+  if (!r) {
     lista.replaceChildren(crear('p', 'nota', `No hay movimientos en ${año}.`));
     categorias.replaceChildren();
     return;
   }
 
-  const ingresos = sumar(delAño, 'ingreso');
-  const gastos = sumar(delAño, 'gasto');
-  const ahorro = ingresos - gastos;
-
-  // Meses con algún movimiento: la media se hace sobre ellos, no sobre 12
-  const meses = new Set(delAño.map((m) => m.fecha.slice(0, 7)));
-  const porMes = gastosPor(delAño, (m) => m.fecha.slice(0, 7));
-  const gastosDelAño = delAño.filter((m) => m.tipo === 'gasto');
-  const mayor = gastosDelAño.reduce((max, m) => (!max || m.importe > max.importe ? m : max), null);
-
-  // Ahorro acumulado de todos los años (ingresos menos gastos de siempre)
-  const acumulado = sumar(movimientos, 'ingreso') - sumar(movimientos, 'gasto');
-
   const filas = [
-    fila('Ingresado', euros(ingresos), '', 'verde'),
-    fila('Gastado', euros(gastos), '', 'rojo'),
-    fila('Ahorrado', euros(ahorro),
-      ingresos > 0 ? ` (${Math.round((ahorro / ingresos) * 100)} % de lo ingresado)` : '',
-      ahorro < 0 ? 'rojo' : ''),
-    fila('Gasto medio al mes', euros(gastos / meses.size),
-      ` (en ${meses.size} mes${meses.size === 1 ? '' : 'es'} con datos)`),
+    fila('Ingresado', euros(r.ingresos), '', 'verde'),
+    fila('Gastado', euros(r.gastos), '', 'rojo'),
+    fila('Ahorrado', euros(r.ahorro),
+      r.porcentajeAhorro !== null ? ` (${r.porcentajeAhorro} % de lo ingresado)` : '',
+      r.ahorro < 0 ? 'rojo' : ''),
+    fila('Gasto medio al mes', euros(r.gastoMedio),
+      ` (en ${r.mesesConDatos} mes${r.mesesConDatos === 1 ? '' : 'es'} con datos)`),
   ];
-  if (porMes.length) {
-    const [mesMax, totalMax] = porMes[0];
-    filas.push(fila('Mes con más gasto', nombreMes(mesMax), ` · ${euros(totalMax)}`));
+  if (r.mesMasGasto) {
+    const [mes, total] = r.mesMasGasto;
+    filas.push(fila('Mes con más gasto', nombreMes(mes), ` · ${euros(total)}`));
   }
-  if (porMes.length > 1) {
-    const [mesMin, totalMin] = porMes.at(-1);
-    filas.push(fila('Mes con menos gasto', nombreMes(mesMin), ` · ${euros(totalMin)}`));
+  if (r.mesMenosGasto) {
+    const [mes, total] = r.mesMenosGasto;
+    filas.push(fila('Mes con menos gasto', nombreMes(mes), ` · ${euros(total)}`));
   }
-  if (mayor) {
-    filas.push(fila('Gasto más grande', nombreDe(mayor),
-      ` · ${euros(mayor.importe)} · ${formatoFechaConAño.format(parseFecha(mayor.fecha))}`));
+  if (r.mayorGasto) {
+    filas.push(fila('Gasto más grande', nombreDe(r.mayorGasto),
+      ` · ${euros(r.mayorGasto.importe)} · ${formatoFechaConAño.format(parseFecha(r.mayorGasto.fecha))}`));
   }
-  filas.push(fila('Ahorro acumulado (todos los años)', euros(acumulado), '', acumulado < 0 ? 'rojo' : ''));
+  filas.push(fila('Ahorro acumulado (todos los años)', euros(r.ahorroAcumulado), '', r.ahorroAcumulado < 0 ? 'rojo' : ''));
   if (apartado > 0) filas.push(fila('Apartado en objetivos', euros(apartado)));
   lista.replaceChildren(...filas);
 
   // Reparto por categorías en el año, con barras como las de los presupuestos
-  const porCategoria = gastosPor(delAño, (m) => m.categoria);
-  const maximo = porCategoria[0]?.[1] ?? 0;
-  categorias.replaceChildren(...porCategoria.map(([categoria, total]) => {
+  const maximo = r.porCategoria[0]?.[1] ?? 0;
+  categorias.replaceChildren(...r.porCategoria.map(([categoria, total]) => {
+    const color = CATEGORIAS.gasto[categoria] ?? '#adb5bd';
     const cabecera = crear('div', 'presupuesto__fila');
-    cabecera.append(crearPunto(CATEGORIAS.gasto[categoria] ?? '#adb5bd'), categoria,
-      crear('span', 'presupuesto__cifras', `${euros(total)} · ${Math.round((total / gastos) * 100)} %`));
+    cabecera.append(crearPunto(color), categoria,
+      crear('span', 'presupuesto__cifras', `${euros(total)} · ${Math.round((total / r.gastos) * 100)} %`));
     const barra = crear('div', 'presupuesto__barra');
     const relleno = crear('div', 'presupuesto__relleno');
     relleno.style.width = `${(total / maximo) * 100}%`;
-    relleno.style.background = CATEGORIAS.gasto[categoria] ?? '#adb5bd';
+    relleno.style.background = color;
     barra.append(relleno);
     const li = crear('li');
     li.append(cabecera, barra);
