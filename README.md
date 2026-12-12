@@ -17,7 +17,9 @@ Hecha con **HTML, CSS y JavaScript sin librerías ni frameworks**. Las gráficas
 - **Presupuestos** por categoría: barra de progreso y aviso al acercarte (80 %) o pasarte del límite.
 - **Gastos fijos**: lo que se repite cada mes (alquiler, Netflix, la nómina…) se apunta solo.
 - **Categorías propias** con su color.
-- **Buscador** en todos los meses, sin importar mayúsculas ni tildes.
+- **Objetivos de ahorro**: una meta con cantidad y fecha límite a la que vas apartando dinero. Muestra el progreso y cuánto tendrías que ahorrar al mes para llegar a tiempo.
+- **Historial completo**: buscador (sin importar mayúsculas ni tildes) y filtros por fechas, tipo, categoría e importe, ordenando por fecha o por importe.
+- **Estadísticas del año**: ingresado, gastado y ahorrado, gasto medio al mes, el mes con más y con menos gasto, el gasto más grande, el ahorro acumulado y el reparto por categorías.
 - **Exportar e importar** los movimientos en JSON.
 - Se adapta al **móvil**.
 
@@ -43,15 +45,19 @@ css/styles.css      Estilos (sin frameworks), adaptados a móvil
 js/app.js           Estado, eventos y pintado de la interfaz
 js/charts.js        Gráficas en Canvas: círculo y barras, y qué hay bajo el ratón
 js/storage.js       Lectura y escritura en localStorage, con validación
+js/objetivos.js     Objetivos de ahorro
+js/estadisticas.js  Estadísticas del año
 js/categorias.js    Categorías de serie y propias, con sus colores
 js/fechas.js        Utilidades de fechas ('YYYY-MM' y 'YYYY-MM-DD')
+js/utilidades.js    Formatos de dinero y fecha, y ayudas para crear elementos
 ```
 
 ## Detalles técnicos
 
-- **Persistencia**: cada tipo de dato va en su propia clave de `localStorage` (`gestor-gastos:movimientos`, `:presupuestos`, `:fijos`, `:categorias`). Al leer se valida todo, así que un JSON roto o manipulado no rompe la app.
+- **Persistencia**: cada tipo de dato va en su propia clave de `localStorage` (`gestor-gastos:movimientos`, `:presupuestos`, `:fijos`, `:categorias`, `:objetivos`). Al leer se valida todo, así que un JSON roto o manipulado no rompe la app.
 - **Gráficas sin librerías**: el círculo se dibuja con `arc()` y, para saber qué quesito hay bajo el ratón, se calcula la distancia al centro (¿está dentro del anillo?) y el ángulo con `Math.atan2`. Se tiene en cuenta `devicePixelRatio` para que se vea nítido en pantallas de alta resolución.
 - **Gastos fijos**: al abrir la app, `aplicarFijos()` recorre cada fijo mes a mes hasta el actual y crea los movimientos que falten. Si borras uno de un mes, se recuerda para no volver a crearlo.
+- **Objetivos**: cada objetivo guarda la lista de aportaciones (sacar dinero es una aportación negativa), así lo ahorrado siempre es la suma y no se puede descuadrar.
 - **Seguridad**: los textos que escribe el usuario se pintan con `textContent`, nunca con `innerHTML`, para evitar inyección de HTML.
 - **Fechas**: los meses se guardan como texto `YYYY-MM`, que se puede comparar y ordenar directamente, y las fechas se leen en hora local para que no se descuadren por la zona horaria.
 - **Delegación de eventos**: un solo *listener* en cada lista atiende los botones de todas sus filas.

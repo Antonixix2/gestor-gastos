@@ -66,7 +66,40 @@
     <section>
       <div class="titulo-seccion">
         <h2 id="titulo-lista">Este mes</h2>
-        <input type="search" id="buscar" class="buscar" placeholder="Buscar en todos los meses…" aria-label="Buscar movimientos">
+        <div class="herramientas-lista">
+          <input type="search" id="buscar" class="buscar" placeholder="Buscar en todos los meses…" aria-label="Buscar movimientos">
+          <button type="button" class="boton-filtros" id="btn-filtros" aria-expanded="false" aria-controls="panel-filtros">Filtros</button>
+        </div>
+      </div>
+
+      <!-- Historial: con cualquier filtro puesto, la lista busca en todos los meses -->
+      <div id="panel-filtros" class="panel-filtros" hidden>
+        <label>Desde <input type="date" id="f-desde"></label>
+        <label>Hasta <input type="date" id="f-hasta"></label>
+        <label>Tipo
+          <select id="f-tipo">
+            <option value="">Todo</option>
+            <option value="gasto">Gastos</option>
+            <option value="ingreso">Ingresos</option>
+          </select>
+        </label>
+        <label>Categoría <select id="f-categoria"></select></label>
+        <label>Importe
+          <span class="rango">
+            <input type="number" id="f-min" min="0" step="0.01" placeholder="mín." aria-label="Importe mínimo">
+            –
+            <input type="number" id="f-max" min="0" step="0.01" placeholder="máx." aria-label="Importe máximo">
+          </span>
+        </label>
+        <label>Ordenar
+          <select id="f-orden">
+            <option value="fecha-desc">Más recientes</option>
+            <option value="fecha-asc">Más antiguos</option>
+            <option value="importe-desc">Mayor importe</option>
+            <option value="importe-asc">Menor importe</option>
+          </select>
+        </label>
+        <button type="button" class="link" id="f-limpiar">Quitar filtros</button>
       </div>
       <ul id="lista" class="lista"></ul>
       <div id="vacio" class="vacio" hidden>
@@ -95,6 +128,29 @@
       </form>
     </section>
 
+    <!-- Objetivos de ahorro -->
+    <section>
+      <div class="titulo-seccion">
+        <h2>Objetivos de ahorro</h2>
+        <button type="button" class="link" id="btn-nuevo-objetivo">+ Nuevo objetivo</button>
+      </div>
+      <form id="form-objetivo" class="form-categoria form-objetivo" novalidate hidden>
+        <input type="text" id="objetivo-nombre" maxlength="40" placeholder="¿Para qué? (un viaje, un colchón…)" aria-label="Nombre del objetivo">
+        <input type="number" id="objetivo-meta" min="1" step="0.01" placeholder="Cuánto (€)" aria-label="Cantidad que quieres ahorrar">
+        <label class="fecha-limite">
+          Fecha límite <span class="opcional">(opcional)</span>
+          <input type="date" id="objetivo-fecha">
+        </label>
+        <button type="submit">Crear</button>
+        <button type="button" class="secundario" id="btn-cancelar-objetivo">Cancelar</button>
+        <p id="error-objetivo" class="error" role="alert"></p>
+      </form>
+      <ul id="objetivos" class="presupuestos objetivos"></ul>
+      <p id="sin-objetivos" class="nota" hidden>
+        Ponte una meta (un viaje, un colchón para imprevistos…) y ve apartando dinero hasta llegar.
+      </p>
+    </section>
+
     <!-- Fijos -->
     <section>
       <h2>Fijos cada mes</h2>
@@ -117,6 +173,21 @@
         <canvas id="grafica-meses" role="img" aria-label="Ingresos y gastos de los últimos 6 meses"></canvas>
         <div id="tooltip-meses" class="tooltip tooltip--pequeno" hidden></div>
       </div>
+    </section>
+
+    <!-- Estadísticas del año -->
+    <section>
+      <div class="titulo-seccion">
+        <h2>Estadísticas</h2>
+        <div class="mes selector-año">
+          <button type="button" id="año-anterior" aria-label="Año anterior">‹</button>
+          <strong id="año">2026</strong>
+          <button type="button" id="año-siguiente" aria-label="Año siguiente">›</button>
+        </div>
+      </div>
+      <dl id="estadisticas" class="estadisticas"></dl>
+      <h3 class="subtitulo">Gasto por categoría en el año</h3>
+      <ul id="estadisticas-categorias" class="presupuestos"></ul>
     </section>
 
     <footer class="pie">

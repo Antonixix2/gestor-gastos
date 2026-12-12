@@ -93,3 +93,30 @@ export function cargarCategorias() {
 export function guardarCategorias(categorias) {
   localStorage.setItem(CLAVE_CATEGORIAS, JSON.stringify(categorias));
 }
+
+// Objetivos de ahorro:
+//   { id, nombre, meta, fechaLimite: 'YYYY-MM-DD' | '', aportaciones: [{ fecha: 'YYYY-MM-DD', importe }] }
+// Sacar dinero de un objetivo se guarda como una aportación con importe negativo.
+const CLAVE_OBJETIVOS = 'gestor-gastos:objetivos';
+
+function esObjetivoValido(o) {
+  return o && typeof o.id === 'string'
+    && typeof o.nombre === 'string' && o.nombre.trim()
+    && typeof o.meta === 'number' && o.meta > 0
+    && (o.fechaLimite === '' || /^\d{4}-\d{2}-\d{2}$/.test(o.fechaLimite))
+    && Array.isArray(o.aportaciones)
+    && o.aportaciones.every((a) => a && typeof a.importe === 'number' && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha));
+}
+
+export function cargarObjetivos() {
+  try {
+    const datos = JSON.parse(localStorage.getItem(CLAVE_OBJETIVOS));
+    return Array.isArray(datos) ? datos.filter(esObjetivoValido) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function guardarObjetivos(objetivos) {
+  localStorage.setItem(CLAVE_OBJETIVOS, JSON.stringify(objetivos));
+}

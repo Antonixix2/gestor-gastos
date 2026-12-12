@@ -5,6 +5,11 @@ import * as Storage from './storage.js';
 import * as Charts from './charts.js';
 import { CATEGORIAS, COLORES_LIBRES, añadirACategorias, colorDe } from './categorias.js';
 import { claveMes, hoyISO, parseFecha, desplazarMes, diasDelMes, nombreMes } from './fechas.js';
+import {
+  formatoMoneda, formatoFecha, formatoFechaConAño, generarId, sumar, crear, crearPunto, nombreDe, normalizar,
+} from './utilidades.js';
+import { iniciarObjetivos, renderObjetivos, totalApartado } from './objetivos.js';
+import { renderEstadisticas } from './estadisticas.js';
 
 // ---------- Configuración ----------
 const MAX_EN_TOOLTIP = 6;
@@ -13,9 +18,6 @@ const COLOR_AHORRO = '#37b24d';
 const NUEVA_CATEGORIA = '__nueva__'; // valor de la opción «+ Nueva categoría…»
 const SEGUNDOS_DESHACER = 6;
 
-const formatoMoneda = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
-const formatoFecha = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' });
-const formatoFechaConAño = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
 
 // ---------- Estado ----------
 const estado = {
@@ -28,6 +30,7 @@ const estado = {
   resaltado: -1,             // quesito bajo el ratón
   filtro: null,              // categoría seleccionada con clic
   meses: [],                 // los 6 meses de la gráfica de barras
+  año: null,                 // año de las estadísticas (null = el del mes elegido)
 };
 
 // ---------- DOM ----------
@@ -52,6 +55,18 @@ const dom = {
   fijos: $('#fijos'),
   sinFijos: $('#sin-fijos'),
   buscar: $('#buscar'),
+  btnFiltros: $('#btn-filtros'),
+  panelFiltros: $('#panel-filtros'),
+  fDesde: $('#f-desde'),
+  fHasta: $('#f-hasta'),
+  fTipo: $('#f-tipo'),
+  fCategoria: $('#f-categoria'),
+  fMin: $('#f-min'),
+  fMax: $('#f-max'),
+  fOrden: $('#f-orden'),
+  estadisticas: $('#estadisticas'),
+  estadisticasCategorias: $('#estadisticas-categorias'),
+  año: $('#año'),
   formCategoria: $('#form-categoria'),
   nombreCategoria: $('#nombre-categoria'),
   colorCategoria: $('#color-categoria'),
@@ -76,34 +91,8 @@ const dom = {
 };
 
 // ---------- Utilidades ----------
-function generarId() {
-  return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
 function movimientosDelMes() {
   return estado.movimientos.filter((m) => m.fecha.startsWith(estado.mes));
-}
-
-function sumar(movs, tipo) {
-  return movs.filter((m) => m.tipo === tipo).reduce((t, m) => t + m.importe, 0);
-}
-
-function crear(etiqueta, clase, texto) {
-  const el = document.createElement(etiqueta);
-  if (clase) el.className = clase;
-  if (texto !== undefined) el.textContent = texto; // textContent: nada de HTML inyectado
-  return el;
-}
-
-// Si un movimiento no tiene concepto, mostramos su categoría
-function nombreDe(mov) {
-  return mov.descripcion || mov.categoria;
-}
-
-function crearPunto(color) {
-  const p = crear('span', 'punto');
-  p.style.background = color;
-  return p;
 }
 
 function persistir() {
@@ -464,38 +453,88 @@ function crearFila(mov, conAño = false) {
   return li;
 }
 
-// Minúsculas y sin tildes, para que «alimentacion» encuentre «Alimentación»
-function normalizar(texto) {
-  return texto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+// ---------- Historial (buscador + filtros) ----------
+function leerFiltros() {
+  const numero = (input) => (input.value === '' ? null : parseFloat(input.value));
+  return {
+    texto: normalizar(dom.buscar.value.trim()),
+    desde: dom.fDesde.value,
+    hasta: dom.fHasta.value,
+    tipo: dom.fTipo.value,
+    categoria: dom.fCategoria.value,
+    min: numero(dom.fMin),
+    max: numero(dom.fMax),
+  };
 }
 
-// Con algo escrito en el buscador, la lista busca en todos los meses
-function renderBusqueda(texto) {
-  const busqueda = normalizar(texto);
-  const encontrados = estado.movimientos
-    .filter((m) => normalizar(`${m.descripcion} ${m.categoria}`).includes(busqueda))
-    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+// Cuántos filtros hay puestos (el orden no cuenta: también se aplica a la vista del mes)
+function contarFiltros(f) {
+  return [f.texto, f.desde, f.hasta, f.tipo, f.categoria, f.min !== null, f.max !== null].filter(Boolean).length;
+}
+
+function ordenar(movs) {
+  const [campo, sentido] = dom.fOrden.value.split('-');
+  const signo = sentido === 'asc' ? 1 : -1;
+  return [...movs].sort((a, b) => signo * (campo === 'importe'
+    ? a.importe - b.importe
+    : a.fecha.localeCompare(b.fecha)));
+}
+
+// Las fechas 'YYYY-MM-DD' se comparan como texto sin problema
+function cumpleFiltros(m, f) {
+  return (!f.texto || normalizar(`${m.descripcion} ${m.categoria}`).includes(f.texto))
+    && (!f.desde || m.fecha >= f.desde)
+    && (!f.hasta || m.fecha <= f.hasta)
+    && (!f.tipo || m.tipo === f.tipo)
+    && (!f.categoria || m.categoria === f.categoria)
+    && (f.min === null || m.importe >= f.min)
+    && (f.max === null || m.importe <= f.max);
+}
+
+// Con algún filtro puesto, la lista es el historial completo (todos los meses)
+function renderHistorial(filtros) {
+  const encontrados = ordenar(estado.movimientos.filter((m) => cumpleFiltros(m, filtros)));
 
   dom.lista.replaceChildren(...encontrados.map((m) => crearFila(m, true)));
-  if (!encontrados.length) {
-    dom.lista.append(crear('li', 'vacio', `Nada coincide con «${texto}».`));
-  }
+  if (!encontrados.length) dom.lista.append(crear('li', 'vacio', 'Ningún movimiento cumple los filtros.'));
 
-  const gastado = sumar(encontrados, 'gasto');
   const n = encontrados.length;
-  dom.tituloLista.textContent = `${n} resultado${n === 1 ? '' : 's'}`
-    + (gastado ? ` · ${formatoMoneda.format(gastado)} gastados` : '');
+  const ingresos = sumar(encontrados, 'ingreso');
+  const gastos = sumar(encontrados, 'gasto');
+  const partes = [`${n} movimiento${n === 1 ? '' : 's'}`];
+  if (ingresos) partes.push(`+${formatoMoneda.format(ingresos)}`);
+  if (gastos) partes.push(`−${formatoMoneda.format(gastos)}`);
+  dom.tituloLista.textContent = partes.join(' · ');
   dom.vacio.hidden = true;
 }
 
+function rellenarFiltroCategorias() {
+  const actual = dom.fCategoria.value;
+  const tipos = dom.fTipo.value ? [dom.fTipo.value] : ['gasto', 'ingreso'];
+  const nombres = tipos.flatMap((t) => Object.keys(CATEGORIAS[t]));
+  dom.fCategoria.replaceChildren(new Option('Todas', ''), ...nombres.map((n) => new Option(n, n)));
+  dom.fCategoria.value = nombres.includes(actual) ? actual : '';
+}
+
+function quitarFiltros() {
+  dom.buscar.value = '';
+  [dom.fDesde, dom.fHasta, dom.fMin, dom.fMax].forEach((input) => { input.value = ''; });
+  dom.fTipo.value = '';
+  dom.fOrden.value = 'fecha-desc';
+  rellenarFiltroCategorias();
+  renderLista();
+}
+
 function renderLista() {
-  const texto = dom.buscar.value.trim();
-  if (texto) return renderBusqueda(texto);
+  const filtros = leerFiltros();
+  const activos = contarFiltros(filtros);
+  dom.btnFiltros.textContent = activos ? `Filtros (${activos})` : 'Filtros';
+  dom.btnFiltros.classList.toggle('activos', activos > 0);
+  if (activos) return renderHistorial(filtros);
 
   const movsMes = movimientosDelMes();
-  const visibles = movsMes
-    .filter((m) => !estado.filtro || (m.tipo === 'gasto' && m.categoria === estado.filtro))
-    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const visibles = ordenar(movsMes
+    .filter((m) => !estado.filtro || (m.tipo === 'gasto' && m.categoria === estado.filtro)));
 
   dom.lista.replaceChildren(...visibles.map((m) => crearFila(m)));
 
@@ -760,6 +799,8 @@ function render() {
   if (!estado.quesitos.some((q) => q.etiqueta === estado.filtro)) estado.filtro = null;
 
   renderComparacion(movsMes);
+  rellenarFiltroCategorias(); // por si se ha creado o borrado alguna categoría
+  pintarEstadisticas();
   renderPresupuestos(movsMes);
   renderFijos();
   dom.tooltipMeses.hidden = true;
@@ -772,7 +813,31 @@ function render() {
 function cambiarMes(clave) {
   estado.mes = clave;
   estado.filtro = null;
+  estado.año = null; // las estadísticas vuelven al año del mes elegido
   render();
+}
+
+// ---------- Estadísticas ----------
+// Por defecto se ve el año del mes elegido; con las flechas se puede ver otro
+function añoVisible() {
+  return estado.año ?? Number(estado.mes.slice(0, 4));
+}
+
+function pintarEstadisticas() {
+  const año = añoVisible();
+  dom.año.textContent = año;
+  renderEstadisticas({
+    lista: dom.estadisticas,
+    categorias: dom.estadisticasCategorias,
+    movimientos: estado.movimientos,
+    año,
+    apartado: totalApartado(),
+  });
+}
+
+function cambiarAño(delta) {
+  estado.año = añoVisible() + delta;
+  pintarEstadisticas();
 }
 
 // ---------- Datos de ejemplo ----------
@@ -866,11 +931,21 @@ dom.misCategorias.addEventListener('click', (e) => {
   if (boton) borrarCategoria(boton.dataset.categoria);
 });
 
-// Buscador (Escape lo vacía)
+// Buscador (Escape lo vacía) y filtros del historial
 dom.buscar.addEventListener('input', renderLista);
 dom.buscar.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { dom.buscar.value = ''; renderLista(); }
 });
+dom.btnFiltros.addEventListener('click', () => {
+  const abrir = dom.panelFiltros.hidden;
+  dom.panelFiltros.hidden = !abrir;
+  dom.btnFiltros.setAttribute('aria-expanded', String(abrir));
+});
+dom.panelFiltros.addEventListener('input', (e) => {
+  if (e.target === dom.fTipo) rellenarFiltroCategorias();
+  renderLista();
+});
+$('#f-limpiar').addEventListener('click', quitarFiltros);
 
 // Deshacer
 $('#toast-deshacer').addEventListener('click', () => {
@@ -940,8 +1015,12 @@ window.addEventListener('storage', () => {
   estado.movimientos = Storage.cargar();
   estado.presupuestos = Storage.cargarPresupuestos();
   estado.fijos = Storage.cargarFijos();
+  renderObjetivos();
   render();
 });
+
+$('#año-anterior').addEventListener('click', () => cambiarAño(-1));
+$('#año-siguiente').addEventListener('click', () => cambiarAño(1));
 
 dom.btnEditarPresupuestos.addEventListener('click', abrirEditorPresupuestos);
 $('#btn-poner-presupuestos').addEventListener('click', abrirEditorPresupuestos);
@@ -973,5 +1052,6 @@ dom.fijos.addEventListener('click', (e) => {
 
 // ---------- Inicio ----------
 aplicarFijos(); // apunta los fijos de los meses que hayan pasado desde la última visita
+iniciarObjetivos({ mostrarDeshacer, alCambiar: pintarEstadisticas });
 resetFormulario();
 render();
